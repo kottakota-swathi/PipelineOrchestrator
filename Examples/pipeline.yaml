@@ -1,0 +1,90 @@
+name: test-pipeline
+
+env:
+  APP_NAME: MyTestApp
+  DEPLOY_ENV: staging
+
+stages:
+
+  - name: build
+    parallel: false
+    steps:
+      - name: check-powershell-version
+        script: |
+          $version = $PSVersionTable.PSVersion.Major
+          Write-Host "PowerShell version: $version"
+          if ($version -lt 7) { throw "Need PowerShell 7+" }
+          Write-Host "Version check passed"
+        timeout: 30
+        retry: 1
+
+      - name: check-yaml-module
+        script: |
+          $module = Get-Module -ListAvailable powershell-yaml
+          if (-not $module) { throw "powershell-yaml module not found" }
+          Write-Host "powershell-yaml module found: $($module.Version)"
+        timeout: 30
+        retry: 1
+
+    rollback:
+      - name: build-rollback
+        script: Write-Host "Build stage rolled back"
+
+  - name: test
+    parallel: true
+    steps:
+      - name: math-test
+        script: |
+          Write-Host "Running math test..."
+          $result = 10 + 5
+          if ($result -ne 15) { throw "Math test failed: 10+5 should be 15" }
+          Write-Host "Math test passed: 10+5 = $result"
+        timeout: 30
+
+      - name: string-test
+        script: |
+          Write-Host "Running string test..."
+          $name = "PipelineOrchestrator"
+          if ($name.Length -ne 20) { throw "String test failed" }
+          Write-Host "String test passed: length = $($name.Length)"
+        timeout: 30
+
+      - name: file-test
+        script: |
+          Write-Host "Running file test..."
+          $path = "C:\Projects\PipelineOrchestrator\Examples\pipeline.yaml"
+          if (-not (Test-Path $path)) { throw "pipeline.yaml not found" }
+          Write-Host "File test passed: pipeline.yaml exists"
+        timeout: 30
+
+    rollback:
+      - name: test-rollback
+        script: Write-Host "Test stage rolled back"
+
+  - name: deploy
+    parallel: false
+    condition: "$env:DEPLOY_ENV -eq 'staging'"
+    steps:
+      - name: simulate-deploy
+        script: |
+          Write-Host "Simulating deployment of $env:APP_NAME..."
+          Start-Sleep -Seconds 2
+          Write-Host "Creating deployment report..."
+          $report = @{
+            AppName    = $env:APP_NAME
+            DeployTime = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+            Status     = 'Success'
+            Environment = $env:DEPLOY_ENV
+          }
+          $report | ConvertTo-Json | 
+          Out-File "C:\Projects\PipelineOrchestrator\deployment-report.json"
+          Write-Host "Deployment report saved"
+          Write-Host "$env:APP_NAME deployed successfully"
+        timeout: 60
+
+    rollback:
+      - name: deploy-rollback
+        script: |
+          Write-Host "Removing deployment report..."
+          Remove-Item "C:\Projects\PipelineOrchestrator\deployment-report.json" -ErrorAction SilentlyContinue
+          Write-Host "Deploy rolled back"
